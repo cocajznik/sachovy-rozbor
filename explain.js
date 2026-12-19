@@ -259,6 +259,13 @@ export function explain(d) {
   return { ...j, text, best: best.pv[0], punish };
 }
 
+// Až tři tahy, které šlo zahrát, od nejlepšího. Slabé varianty vynechá, i když je engine uvádí.
+export function options(d) {
+  const j = judge(d), limit = isBad(j.key) ? Math.min(10, j.loss) : 5;
+  return d.before.filter((b, i) => b.pv.length && (!i || winPct(d.before[0].v) - winPct(b.v) < limit))
+    .map(b => ({ uci: b.pv[0], san: fig(play(d.fen, b.pv[0]).m.san), played: b.pv[0] === d.uci }));
+}
+
 const bestSan = d => fig(play(d.fen, d.before[0].pv[0]).m.san);
 const mates = n => (n <= 1 ? 'mat 1. tahem' : `mat ${n}. tahem`);
 

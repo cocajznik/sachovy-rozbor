@@ -1,5 +1,5 @@
 import { Chess } from './vendor/chess.js';
-import { explain, judge, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js';
+import { explain, options, judge, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js';
 import { evaluate, stop } from './engine.js';
 
 const $ = id => document.getElementById(id);
@@ -53,7 +53,7 @@ async function open(g, side, names) {
   try { c.loadPgn(g.pgn); } catch { return status('Tuhle partii se nepodařilo přečíst.', true); }
   const moves = c.history({ verbose: true });
   if (!moves.length) return status('V téhle partii nepadl žádný tah.', true);
-  const key = 'a:' + (g.uuid || g.url), me = ++run;
+  const key = 'b:' + (g.uuid || g.url), me = ++run;
   stop();
   G = { side, moves, fens: [moves[0].before, ...moves.map(m => m.after)], ucis: moves.map(uciOf), ev: store.get(key) || [], i: 0, cache: [] };
   $('names').textContent = names; $('home').hidden = true; $('review').hidden = false; scrollTo(0, 0);
@@ -73,7 +73,7 @@ async function open(g, side, names) {
     store.set(key, G.ev); store.set('keys', keys);
   } catch { if (me === run) { G.failed = true; render(); } }
 }
-const at = i => G.cache[i] ??= explain(data(i));
+const at = i => G.cache[i] ??= { ...explain(data(i)), options: G.moves[i].color === G.side ? options(data(i)) : [] };
 const data = i => ({ fen: G.fens[i], uci: G.ucis[i], before: G.ev[i], after: G.ev[i + 1], mine: G.moves[i].color === G.side, prev: G.moves[i - 1] });
 const known = i => i >= 0 && G.ev.length > i + 1;
 const done = () => G.ev.length === G.fens.length;
@@ -106,7 +106,11 @@ function render() {
     if (known(i - 1)) {
       x = at(i - 1);
       const h = el('h2', `${no} `); h.append(el('span', LABEL[x.key], 'k-' + x.key)); card.append(h);
-      x.text.forEach(t => card.append(el('p', t))); card.append(el('p', standing(i), 'pos'));
+      x.text.forEach(t => card.append(el('p', t)));
+      const [top, ...rest] = x.options, also = rest.filter(o => !o.played).map(o => o.san), line = [];
+      if (top && !top.played && !x.text.some(t => t.includes(top.san))) line.push(`Nejlepší bylo ${top.san}.`);
+      if (also.length) line.push(`Další možnosti: ${also.join(', ')}.`);
+      if (line.length) card.append(el('p', line.join(' '))); card.append(el('p', standing(i), 'pos'));
     } else card.append(el('h2', no), el('p', G.failed ? 'Engine se zastavil. Vrať se na seznam a otevři partii znovu.' : 'Tenhle tah se ještě počítá…'));
   }
   if (G.ev[i]) {
@@ -147,12 +151,14 @@ function draw(fen, last, x) {
     s += `<text x="${k * 40 + 38}" y="318" text-anchor="end" fill="${k % 2 ? '#4d6a7d' : '#f3f6f8'}">${f}</text><text x="2" y="${k * 40 + 9}" fill="${k % 2 ? '#f3f6f8' : '#4d6a7d'}">${r}</text>`;
   }
   for (const p of new Chess(fen).board().flat()) if (p) { const [a, b] = xy(p.square); s += `<g transform="translate(${a * 40} ${b * 40})">${sprite[p.color + p.type]}</g>`; }
-  const arrow = (u, col) => {
-    const [a, b] = xy(u.slice(0, 2)).map(v => v * 40 + 20), [c, d] = xy(u.slice(2, 4)).map(v => v * 40 + 20), L = Math.hypot(c - a, d - b), ux = (c - a) / L, uy = (d - b) / L, ex = c - ux * 14, ey = d - uy * 14;
-    return `<g fill="${col}" stroke="${col}" opacity=".85"><line x1="${a + ux * 8}" y1="${b + uy * 8}" x2="${ex}" y2="${ey}" stroke-width="6"/><path stroke="none" d="M${c} ${d}L${ex - uy * 9} ${ey + ux * 9}L${ex + uy * 9} ${ey - ux * 9}Z"/></g>`;
+  const arrow = (u, col, w = 6, o = .85) => {
+    const [a, b] = xy(u.slice(0, 2)).map(v => v * 40 + 20), [c, d] = xy(u.slice(2, 4)).map(v => v * 40 + 20), L = Math.hypot(c - a, d - b), ux = (c - a) / L, uy = (d - b) / L, h = 5 + w * 1.5, ex = c - ux * h, ey = d - uy * h, k = w * 1.5;
+    return `<g fill="${col}" stroke="${col}" opacity="${o}"><line x1="${a + ux * 8}" y1="${b + uy * 8}" x2="${ex}" y2="${ey}" stroke-width="${w}"/><path stroke="none" d="M${c} ${d}L${ex - uy * k} ${ey + ux * k}L${ex + uy * k} ${ey - ux * k}Z"/></g>`;
   };
+  x?.options.slice(1).reverse().forEach(o => { s += arrow(o.uci, '#2f9e4a', 3, .7); });
   if (x?.punish) s += arrow(x.punish, '#d3302a');
-  if (x?.best) s += arrow(x.best, '#2f9e4a');
+  const top = x && (x.options[0]?.uci || x.best);
+  if (top) s += arrow(top, '#1f8f3c', 8, .9);
   $('board').innerHTML = `<svg viewBox="0 0 320 320" font-size="9" font-weight="600" font-family="system-ui">${s}</svg>`;
 }
 
@@ -169,5 +175,6 @@ $('userForm').onsubmit = e => { e.preventDefault(); $('user').blur(); loadUser($
 $('older').onclick = async () => { $('older').disabled = true; status('Načítám…'); try { await loadMonth(); } catch { status('Starší partie se nepodařilo načíst. Zkus to znovu.', true); } $('older').disabled = false; };
 if (history.state?.review) history.replaceState(null, '');
 loadPieces();
+try { for (const k of Object.keys(localStorage)) if (k.startsWith('a:')) localStorage.removeItem(k); } catch {} // rozbory ze starší verze
 const saved = store.get('user'); if (saved) { $('user').value = saved; loadUser(saved); }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

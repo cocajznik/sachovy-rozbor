@@ -7,7 +7,7 @@ function start() {
     worker.onerror = () => { ready = null; fail(new Error('engine')); };
     worker.onmessage = e => {
       const l = String(e.data);
-      if (l.startsWith('uciok')) { worker.postMessage('setoption name MultiPV value 2'); worker.postMessage('isready'); }
+      if (l.startsWith('uciok')) { worker.postMessage('setoption name MultiPV value 3'); worker.postMessage('isready'); }
       else if (l.startsWith('readyok')) ok();
       else onLine(l);
     };
