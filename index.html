@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Šachový rozbor</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rozbor">
+<meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1d1f" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="home">
+  <h1>Šachový rozbor</h1>
+  <form id="userForm">
+    <label for="user">Jméno na chess.com</label>
+    <div class="row">
+      <input id="user" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" required>
+      <button class="primary">Načíst partie</button>
+    </div>
+  </form>
+  <p id="status" role="status"></p>
+  <ul id="games"></ul>
+  <button id="older" hidden>Starší partie</button>
+  <footer>Engine <a href="https://github.com/nmrugg/stockfish.js">Stockfish 19</a> (GPL-3.0), <a href="https://github.com/jhlywa/chess.js">chess.js</a> (BSD), figury Cburnett a Rfc1394 (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>).</footer>
+</main>
+<main id="review" hidden>
+  <header><button id="back" aria-label="Zpět na partie">‹ Partie</button><span id="names"></span></header>
+  <div id="stage">
+    <div id="evalbar" aria-hidden="true"><i></i></div>
+    <div id="board" role="img" aria-label="Šachovnice"></div>
+  </div>
+  <section id="card" aria-live="polite"></section>
+  <div id="progress"><i></i></div>
+  <nav>
+    <button id="prev" aria-label="Předchozí tah">‹</button>
+    <button id="next" aria-label="Další tah">›</button>
+    <button id="nextBad" class="primary">Další chyba</button>
+  </nav>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
