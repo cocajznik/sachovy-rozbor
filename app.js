@@ -105,7 +105,7 @@ function render() {
     const m = G.moves[i - 1], no = `${m.before.split(' ')[5]}${m.color === 'w' ? '.' : '…'} ${fig(m.san)}`;
     if (known(i - 1)) {
       x = at(i - 1);
-      const h = el('h2', `${no} `); h.append(el('span', LABEL[x.key], 'k-' + x.key)); card.append(h);
+      const h = el('h2', `${no} `); h.append(el('span', LABEL[x.key] + (m.color === G.side ? '' : ' soupeře'), 'k-' + x.key)); card.append(h);
       x.text.forEach(t => card.append(el('p', t)));
       const [top, ...rest] = x.options, also = rest.filter(o => !o.played).map(o => o.san), line = [];
       if (top && !top.played && !x.text.some(t => t.includes(top.san))) line.push(`Nejlepší bylo ${top.san}.`);
