@@ -1,9 +1,9 @@
 import { Chess } from './vendor/chess.js';
 // Při každé změně zvedni číslo ?v= v index.html, app.js i engine.js, aby se nemíchaly staré a nové soubory.
-import { inBook } from './book.js?v=7';
-import { explain, options, judge, accuracy, lossOf, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=7';
-import { DEFS, MARK, piece, mark } from './pieces.js?v=7';
-import { evaluate, stop } from './engine.js?v=7';
+import { inBook } from './book.js?v=8';
+import { explain, options, judge, accuracy, leftHanging, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=8';
+import { DEFS, MARK, piece, mark } from './pieces.js?v=8';
+import { evaluate, stop } from './engine.js?v=8';
 
 const $ = id => document.getElementById(id);
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -78,7 +78,7 @@ async function open(g, side, names) {
   } catch { if (me === run) { G.failed = true; render(); } }
 }
 const at = i => G.cache[i] ??= { ...explain(data(i)), options: G.moves[i].color === G.side ? options(data(i)) : [] };
-const data = i => ({ fen: G.fens[i], uci: G.ucis[i], before: G.ev[i], after: G.ev[i + 1], mine: G.moves[i].color === G.side, prev: G.moves[i - 1], prevLoss: i ? lossOf({ uci: G.ucis[i - 1], before: G.ev[i - 1], after: G.ev[i] }) : 0, book: i < G.book, elo: G.elo[G.moves[i].color] });
+const data = i => ({ fen: G.fens[i], uci: G.ucis[i], before: G.ev[i], after: G.ev[i + 1], mine: G.moves[i].color === G.side, prev: G.moves[i - 1], prevKey: i ? verdict(i - 1).key : '', was: i ? -G.ev[i - 1][0].v : 0, book: i < G.book, elo: G.elo[G.moves[i].color], stale: () => i > 1 ? leftHanging(G.fens[i - 1], G.moves[i].color, G.moves[i - 1]) : [] });
 const verdict = i => G.judged[i] ??= judge(data(i));
 const known = i => i >= 0 && G.ev.length > i + 1;
 const done = () => G.ev.length === G.fens.length;

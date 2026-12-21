@@ -14,7 +14,14 @@ export const fig = san => san.replace(/[KQRBN]/g, c => FIG[c] + '\uFE0E');
 export const MATE = 100000;
 export const isMate = v => Math.abs(v) > 90000;
 export const mateIn = v => MATE - Math.abs(v);
-export const winPct = v => 100 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, v))));
+// Očekávaný výsledek v procentech. Převod je odvozený z hodnocení a značek, které chess.com ukázal u 9 partií.
+const FROM = [0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 900, 1200, 1500], TO = [0, .55, 1.2, 1.85, 2.6, 3.6, 4.7, 5.6, 6.6, 7.6, 8.4, 9.3, 10, 10.7, 11.1, 11.4];
+export const winPct = v => {
+  const a = Math.abs(v), x = Math.min(1500, a); let i = 1;
+  while (FROM[i] < x) i++;
+  const y = a >= MATE - 4 ? 25 : a > MATE / 2 ? 14 : TO[i - 1] + (TO[i] - TO[i - 1]) * (x - FROM[i - 1]) / (FROM[i] - FROM[i - 1]);
+  return 100 / (1 + Math.exp(-0.38 * Math.sign(v) * y));
+};
 
 const uciMove = u => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
 export const uciOf = m => m.from + m.to + (m.promotion || '');
@@ -37,10 +44,10 @@ function withTurn(fen, color) {
 function exchange(c, sq) {
   const t = c.get(sq);
   if (!t || t.type === 'k') return 0;
-  const m = c.moves({ verbose: true }).filter(x => x.to === sq && x.captured)
-    .sort((a, b) => VAL[a.piece] - VAL[b.piece])[0];
-  if (!m) return 0;
-  c.move(m);
+  // Bere vždy nejlevnější figura, která smí
+  const took = c.attackers(sq, c.turn()).sort((a, b) => (VAL[c.get(a).type] || 99) - (VAL[c.get(b).type] || 99))
+    .some(from => { try { return c.move({ from, to: sq, promotion: 'n' }); } catch { return false; } });
+  if (!took) return 0;
   const g = VAL[t.type] - exchange(c, sq);
   c.undo();
   return Math.max(0, g);
@@ -50,8 +57,8 @@ function exchange(c, sq) {
 function hanging(fen, color) {
   const c = withTurn(fen, other(color));
   if (!c) return [];
-  const targets = new Set(c.moves({ verbose: true }).filter(m => m.captured && !m.flags.includes('e')).map(m => m.to));
-  return [...targets].map(sq => ({ sq, type: c.get(sq).type, gain: exchange(c, sq) }))
+  return pieces(c).filter(p => p.color === color && p.type !== 'k' && c.attackers(p.square, other(color)).length)
+    .map(p => ({ sq: p.square, type: p.type, gain: exchange(c, p.square) }))
     .filter(h => h.gain > 0).sort((a, b) => b.gain - a.gain);
 }
 
@@ -185,34 +192,64 @@ function offered(d) {
   const { c, m } = play(d.fen, d.uci);
   if (m.promotion || c.isCheckmate()) return null;
   const h = hanging(c.fen(), m.color).find(x => x.type !== 'p');
-  return h && h.gain - (m.captured ? VAL[m.captured] : 0) >= 2 ? h : null;
+  return h && h.gain - (m.captured ? VAL[m.captured] : 0) >= (d.elo >= 2000 ? 2 : 1) ? h : null;
 }
 
-// d: { fen, uci, before:[{v,pv},…], after:[{v,pv}], mine, prev, prevLoss, book }; v je z pohledu strany na tahu
-export function judge(d) {
-  const best = d.before[0], mover = winPct(-d.after[0].v), top = winPct(best.v);
-  const isBest = best.pv[0] === d.uci, loss = lossOf(d), second = d.before[1] ? winPct(d.before[1].v) : 0;
-  const only = isBest && !!d.before[1] && top - second >= 11;
-  // Chess.com je u obětí slabších hráčů shovívavější: oběť nemusí být úplně nejlepší tah, když pozice zůstane vyhraná
-  const slack = !d.elo || d.elo >= 1600 ? 0 : d.elo >= 1000 ? 5 : 12;
-  const sac = () => { const h = offered(d); return h && (isBest || h.sq === d.uci.slice(2, 4) && /[x+]/.test(play(d.fen, d.uci).m.san)); };
-  let key;
-  if (d.book && loss < 10) key = 'book';
-  else if (!d.before[1]) key = 'forced';
-  else if ((isBest || loss < slack && mover >= 70) && mover >= 50 && second < 95 && !new Chess(d.fen).inCheck() && sac()) key = 'brilliant';
-  else if (loss >= 8.5) {
-    // Soupeř právě chyboval, trest nepřišel, ale pozice se tím nepokazila → přehlédnutí
-    key = loss >= 10 && d.prevLoss >= 10 && top >= 60 && mover >= 40 ? 'miss' : loss >= 20 ? 'blunder' : 'mistake';
-  } else if (loss >= 5) key = 'inaccuracy';
-  else {
-    key = isBest ? 'best' : loss < 2 ? 'excellent' : 'good';
-    if (only) { // samozřejmé braní není „skvělý tah“
-      const { c, m } = play(d.fen, d.uci);
-      const obvious = m.captured && (d.prev?.captured && d.prev.to === m.to || !c.attackers(m.to, other(m.color)).length);
-      if (!obvious || c.isCheckmate()) key = 'great';
-    }
+// d: { fen, uci, before:[{v,pv},…], after:[{v,pv}], mine, prev, prevKey, was, book, elo, stale }; v je z pohledu strany na tahu
+// Pole figur, které visely už po předchozím tahu téhož hráče.
+export const leftHanging = (fen, color, prev) => hanging(fen, color).filter(h => h.type !== 'p' && h.sq !== prev.to).map(h => h.sq);
+
+// Skutečná oběť. Pravidla vycházejí ze 100 partií, u kterých je známé, co chess.com označil jako brilantní.
+function sacrifice(d) {
+  const h = offered(d);
+  if (!h) return false;
+  const { c, m } = play(d.fen, d.uci), fen = c.fen(), left = h.sq === m.to ? m.from : h.sq;
+  if (!m.captured && !c.inCheck()) {
+    // Tichý tah, který jen odpovídá stejně velkou hrozbou, oběť není; ani figura, která visela už dřív
+    if (hanging(fen, other(m.color)).some(x => x.gain >= h.gain)) return false;
+    if (d.elo >= 1000 && d.stale?.().includes(left)) return false;
   }
-  return { key, loss, isBest, only };
+  // Musela existovat i možnost, při které by nic neviselo
+  return new Chess(d.fen).moves({ verbose: true }).some(x =>
+    !hanging(x.after, m.color).some(y => y.type !== 'p' && y.gain - (x.captured ? VAL[x.captured] : 0) >= 1));
+}
+// Nejnižší bilance materiálu v nejbližších tazích po zahraném tahu (0 = nic se neztratí).
+function dropped(d, m) {
+  const c = new Chess(d.fen), start = balance(c, m.color); let low = 0;
+  [d.uci, ...d.after[0].pv.slice(0, 5)].every((u, i) => {
+    try { c.move(uciMove(u)); } catch { return false; }
+    if (i > 1) low = Math.min(low, balance(c, m.color) - start);
+    return true;
+  });
+  return -low;
+}
+export function judge(d) {
+  const best = d.before[0], v = -d.after[0].v, mover = winPct(v), top = winPct(best.v);
+  const isBest = best.pv[0] === d.uci, loss = lossOf(d), second = d.before[1] ? winPct(d.before[1].v) : 0;
+  const only = isBest && !!d.before[1] && top - second >= 13;
+  const gift = isBad(d.prevKey) && d.prevKey !== 'inaccuracy'; // soupeř právě chyboval
+  const out = key => ({ key, loss, isBest, only, gift });
+  if (d.book && loss < 10) return out('book');
+  if (!d.before[1]) return out('forced');
+  // Slabším hráčům chess.com uzná i oběť, která není úplně nejlepší tah
+  if (loss < (d.elo < 1000 ? 8 : 5) && mover >= 40 && winPct(isBest ? d.before[1].v : best.v) < 98.5 && !new Chess(d.fen).inCheck() && sacrifice(d)) return out('brilliant');
+  const { c, m } = play(d.fen, d.uci);
+  if (isBest && !c.isCheckmate()) {
+    const back = m.captured && d.prev?.captured && d.prev.to === m.to; // samozřejmé dobrání není „skvělý tah“
+    if (d.prevKey === 'blunder' || !back && only) return out('great');
+  }
+  if (c.isCheckmate()) return out(gift || only ? 'great' : 'best');
+  // Zahozený rychlý mat
+  if (!isBest && isMate(best.v) && best.v > 0 && mateIn(best.v) <= 3 && v < MATE / 2 && loss < 10) return out('miss');
+  const mated = v < 0 && isMate(v) && mateIn(v) <= 2;
+  if (loss >= 10) {
+    const low = dropped(d, m);
+    // Soupeř chyboval a výhoda, kterou tím dal, je zase pryč. Kdo při tom sám ztratí materiál, udělal hrubou chybu.
+    if (gift && mover >= winPct(d.was) - 15 && !(loss >= 20 && low >= 2)) return out('miss');
+    return out(loss >= 20 && (low >= 2 || v < -MATE / 2) ? 'blunder' : 'mistake');
+  }
+  if (!isBest && mated && !(best.v < -MATE / 2)) return out('mistake');
+  return out(loss >= 5 ? 'inaccuracy' : loss >= 2 ? 'good' : isBest ? 'best' : 'excellent');
 }
 
 export const LABEL = { brilliant: 'Brilantní tah', great: 'Skvělý tah', best: 'Nejlepší tah', excellent: 'Výborný tah', good: 'Dobrý tah', book: 'Knižní tah', inaccuracy: 'Nepřesnost', mistake: 'Chyba', miss: 'Přehlédnutí', blunder: 'Hrubá chyba', forced: 'Jediný možný tah' };
@@ -238,6 +275,7 @@ export function explain(d) {
     if (p.length) text.push(`Tah ${says(p)}.`);
     else if (!text.length) text.push('Klidný tah, který nic nekazí.');
     if (j.only && !c.isCheckmate()) text.push('Byl to jediný opravdu dobrý tah, ostatní možnosti jsou znatelně horší.');
+    else if (j.key === 'great' && j.gift && !c.isCheckmate()) text.push(me ? 'Správně tím využíváš soupeřovu chybu.' : 'Soupeř tím správně využil tvoji chybu.');
     if (isMate(-reply.v) && -reply.v > 0 && !c.isCheckmate()) text.push('Vynucuje mat, kterému už nejde zabránit.');
     else if (j.key === 'good') {
       const bp = purposes(d.fen, best.pv[0], d.prev, best.pv.slice(1), best.v);
@@ -294,7 +332,7 @@ export function explain(d) {
     else why = rp.length ? `Materiál se hned neztrácí, ale ${me ? 'soupeř má' : 'máš'} silnou odpověď ${fig(r.m.san)}, která ${says(rp)}.`
       : 'Materiál se hned neztrácí, ale pozice je po tomto tahu horší, než být musela.';
   }
-  if (j.key === 'miss') text.push(me ? 'Soupeř předtím chyboval, ale tenhle tah to nevyužil.' : 'Tvůj předchozí tah byl chyba, ale soupeř ji nevyužil.');
+  if (j.key === 'miss' && j.gift) text.push(me ? 'Soupeř předtím chyboval, ale tenhle tah to nevyužil.' : 'Tvůj předchozí tah byl chyba, ale soupeř ji nevyužil.');
   text.push(why);
   if (!c.isCheckmate() && !(isMate(best.v) && best.v > 0 && /mat/.test(why) && /k dispozici|okamžitý mat: /.test(why) && !punish))
     text.push(bp.length ? `Lepší bylo ${bestSan(d)}, které ${says(bp)}.` : `Lepší bylo ${bestSan(d)}.`);
