@@ -1,9 +1,9 @@
 import { Chess } from './vendor/chess.js';
 // Při každé změně zvedni číslo ?v= v index.html, app.js i engine.js, aby se nemíchaly staré a nové soubory.
-import { inBook } from './book.js?v=8';
-import { explain, options, judge, accuracy, leftHanging, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=8';
-import { DEFS, MARK, piece, mark } from './pieces.js?v=8';
-import { evaluate, stop } from './engine.js?v=8';
+import { inBook } from './book.js?v=9';
+import { explain, options, judge, accuracy, leftHanging, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=9';
+import { DEFS, MARK, piece, mark } from './pieces.js?v=9';
+import { evaluate, stop } from './engine.js?v=9';
 
 const $ = id => document.getElementById(id);
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -78,7 +78,9 @@ async function open(g, side, names) {
   } catch { if (me === run) { G.failed = true; render(); } }
 }
 const at = i => G.cache[i] ??= { ...explain(data(i)), options: G.moves[i].color === G.side ? options(data(i)) : [] };
-const data = i => ({ fen: G.fens[i], uci: G.ucis[i], before: G.ev[i], after: G.ev[i + 1], mine: G.moves[i].color === G.side, prev: G.moves[i - 1], prevKey: i ? verdict(i - 1).key : '', was: i ? -G.ev[i - 1][0].v : 0, book: i < G.book, elo: G.elo[G.moves[i].color], stale: () => i > 1 ? leftHanging(G.fens[i - 1], G.moves[i].color, G.moves[i - 1]) : [] });
+// Hodnocení o k půltahů dřív z pohledu hráče, který je teď na tahu.
+const past = (i, k) => i >= k ? G.ev[i - k][0].v * (k % 2 ? -1 : 1) : undefined;
+const data = i => ({ fen: G.fens[i], uci: G.ucis[i], before: G.ev[i], after: G.ev[i + 1], mine: G.moves[i].color === G.side, prev: G.moves[i - 1], book: i < G.book, elo: G.elo[G.moves[i].color], ply: i, was: past(i, 1), was2: past(i, 2), was3: past(i, 3), own: i > 1 ? leftHanging(G.fens[i - 1], G.moves[i].color, G.moves[i - 1]) : [] });
 const verdict = i => G.judged[i] ??= judge(data(i));
 const known = i => i >= 0 && G.ev.length > i + 1;
 const done = () => G.ev.length === G.fens.length;
@@ -114,7 +116,7 @@ function render() {
       const h = el('h2', `${no} `); h.append(badge(x.key), el('span', LABEL[x.key] + (m.color === G.side ? '' : ' soupeře'), 'k-' + x.key)); card.append(h);
       x.text.forEach(t => card.append(el('p', t)));
       const [top, ...rest] = x.options, also = rest.filter(o => !o.played).map(o => o.san), line = [];
-      if (top && !top.played && !x.text.some(t => t.includes(top.san))) line.push(`Nejlepší bylo ${top.san}.`);
+      if (top && !top.played && !x.text.some(t => t.includes(top.san))) line.push(`${/best|great/.test(x.key) ? 'Stejně dobré' : 'Nejlepší'} bylo ${top.san}.`);
       if (also.length) line.push(`Další možnosti: ${also.join(', ')}.`);
       if (line.length) card.append(el('p', line.join(' '))); card.append(el('p', standing(i), 'pos'));
     } else card.append(el('h2', no), el('p', G.failed ? 'Engine se zastavil. Vrať se na seznam a otevři partii znovu.' : 'Tenhle tah se ještě počítá…'));
