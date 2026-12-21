@@ -1,9 +1,9 @@
 import { Chess } from './vendor/chess.js';
 // Při každé změně zvedni číslo ?v= v index.html, app.js i engine.js, aby se nemíchaly staré a nové soubory.
-import { inBook } from './book.js?v=6';
-import { explain, options, judge, accuracy, lossOf, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=6';
-import { DEFS, MARK, piece, mark } from './pieces.js?v=6';
-import { evaluate, stop } from './engine.js?v=6';
+import { inBook } from './book.js?v=7';
+import { explain, options, judge, accuracy, lossOf, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=7';
+import { DEFS, MARK, piece, mark } from './pieces.js?v=7';
+import { evaluate, stop } from './engine.js?v=7';
 
 const $ = id => document.getElementById(id);
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -58,7 +58,7 @@ async function open(g, side, names) {
   if (!moves.length) return status('V téhle partii nepadl žádný tah.', true);
   const key = 'b:' + (g.uuid || g.url), me = ++run;
   stop();
-  G = { side, moves, fens: [moves[0].before, ...moves.map(m => m.after)], ucis: moves.map(uciOf), ev: store.get(key) || [], i: 0, cache: [], judged: [], book: 0, official: g.accuracies };
+  G = { side, moves, fens: [moves[0].before, ...moves.map(m => m.after)], ucis: moves.map(uciOf), ev: store.get(key) || [], i: 0, cache: [], judged: [], book: 0, official: g.accuracies, elo: { w: g.white.rating, b: g.black.rating } };
   while (G.book < moves.length && inBook(G.fens[G.book + 1])) G.book++; // počet úvodních tahů podle teorie
   $('names').textContent = names; $('home').hidden = true; $('review').hidden = false; scrollTo(0, 0);
   if (!history.state?.review) history.pushState({ review: 1 }, '');
@@ -78,7 +78,7 @@ async function open(g, side, names) {
   } catch { if (me === run) { G.failed = true; render(); } }
 }
 const at = i => G.cache[i] ??= { ...explain(data(i)), options: G.moves[i].color === G.side ? options(data(i)) : [] };
-const data = i => ({ fen: G.fens[i], uci: G.ucis[i], before: G.ev[i], after: G.ev[i + 1], mine: G.moves[i].color === G.side, prev: G.moves[i - 1], prevLoss: i ? lossOf({ uci: G.ucis[i - 1], before: G.ev[i - 1], after: G.ev[i] }) : 0, book: i < G.book });
+const data = i => ({ fen: G.fens[i], uci: G.ucis[i], before: G.ev[i], after: G.ev[i + 1], mine: G.moves[i].color === G.side, prev: G.moves[i - 1], prevLoss: i ? lossOf({ uci: G.ucis[i - 1], before: G.ev[i - 1], after: G.ev[i] }) : 0, book: i < G.book, elo: G.elo[G.moves[i].color] });
 const verdict = i => G.judged[i] ??= judge(data(i));
 const known = i => i >= 0 && G.ev.length > i + 1;
 const done = () => G.ev.length === G.fens.length;

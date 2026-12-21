@@ -192,15 +192,18 @@ function offered(d) {
 export function judge(d) {
   const best = d.before[0], mover = winPct(-d.after[0].v), top = winPct(best.v);
   const isBest = best.pv[0] === d.uci, loss = lossOf(d), second = d.before[1] ? winPct(d.before[1].v) : 0;
-  const only = isBest && !!d.before[1] && top - second >= 15;
+  const only = isBest && !!d.before[1] && top - second >= 11;
+  // Chess.com je u obětí slabších hráčů shovívavější: oběť nemusí být úplně nejlepší tah, když pozice zůstane vyhraná
+  const slack = !d.elo || d.elo >= 1600 ? 0 : d.elo >= 1000 ? 5 : 12;
+  const sac = () => { const h = offered(d); return h && (isBest || h.sq === d.uci.slice(2, 4) && /[x+]/.test(play(d.fen, d.uci).m.san)); };
   let key;
   if (d.book && loss < 10) key = 'book';
   else if (!d.before[1]) key = 'forced';
-  else if (loss >= 10) {
-    // Soupeř právě chyboval, trest nepřišel, ale pozice se tím nepokazila → promarněná šance
-    key = d.prevLoss >= 10 && top >= 60 && mover >= 45 ? 'miss' : loss >= 20 ? 'blunder' : 'mistake';
+  else if ((isBest || loss < slack && mover >= 70) && mover >= 50 && second < 95 && !new Chess(d.fen).inCheck() && sac()) key = 'brilliant';
+  else if (loss >= 8.5) {
+    // Soupeř právě chyboval, trest nepřišel, ale pozice se tím nepokazila → přehlédnutí
+    key = loss >= 10 && d.prevLoss >= 10 && top >= 60 && mover >= 40 ? 'miss' : loss >= 20 ? 'blunder' : 'mistake';
   } else if (loss >= 5) key = 'inaccuracy';
-  else if (isBest && mover >= 50 && second < 95 && !new Chess(d.fen).inCheck() && offered(d)) key = 'brilliant';
   else {
     key = isBest ? 'best' : loss < 2 ? 'excellent' : 'good';
     if (only) { // samozřejmé braní není „skvělý tah“
@@ -212,7 +215,7 @@ export function judge(d) {
   return { key, loss, isBest, only };
 }
 
-export const LABEL = { brilliant: 'Brilantní tah', great: 'Skvělý tah', best: 'Nejlepší tah', excellent: 'Výborný tah', good: 'Dobrý tah', book: 'Knižní tah', inaccuracy: 'Nepřesnost', mistake: 'Chyba', miss: 'Promarněná šance', blunder: 'Hrubá chyba', forced: 'Jediný možný tah' };
+export const LABEL = { brilliant: 'Brilantní tah', great: 'Skvělý tah', best: 'Nejlepší tah', excellent: 'Výborný tah', good: 'Dobrý tah', book: 'Knižní tah', inaccuracy: 'Nepřesnost', mistake: 'Chyba', miss: 'Přehlédnutí', blunder: 'Hrubá chyba', forced: 'Jediný možný tah' };
 export const isBad = k => k === 'blunder' || k === 'mistake' || k === 'miss' || k === 'inaccuracy';
 
 export function explain(d) {
@@ -228,7 +231,8 @@ export function explain(d) {
     if (j.key === 'brilliant') {
       const h = offered(d);
       text.push(h.sq === m.to ? `Oběť, která se vyplatí: ${ACC[h.type]} na ${h.sq} ${me ? 'si soupeř může' : 'si můžeš'} vzít, ale nepomůže ${me ? 'mu' : 'ti'} to.`
-        : `Nechává ${ACC[h.type]} na ${h.sq} k sebrání, a přesto je to správně.`);
+        : `Nechává ${ACC[h.type]} na ${h.sq} k sebrání, a přesto je to ${j.loss >= 2 ? 'dobrý tah' : 'správně'}.`);
+      if (j.loss >= 2) text.push(`Ještě silnější ale bylo ${bestSan(d)}.`);
       p = p.filter(x => !/^obětuje|jde sice sebrat/.test(x));
     }
     if (p.length) text.push(`Tah ${says(p)}.`);
