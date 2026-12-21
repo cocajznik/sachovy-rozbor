@@ -1,7 +1,7 @@
 // Převádí výstup enginu na česká vysvětlení. Každé tvrzení se ověřuje na šachovnici.
 import { Chess } from './vendor/chess.js';
-import { VAL, other, uciMove, uciOf, play, pieces, exchange, hanging, balance } from './board.js?v=10';
-import { chance, describe, pawns, rate } from './rate.js?v=10';
+import { VAL, other, uciMove, uciOf, play, pieces, exchange, hanging, balance } from './board.js?v=11';
+import { chance, describe, pawns, rate } from './rate.js?v=11';
 export { uciOf };
 
 const NOM = { p: 'pěšec', n: 'jezdec', b: 'střelec', r: 'věž', q: 'dáma', k: 'král' };
@@ -15,7 +15,11 @@ export const fig = san => san.replace(/[KQRBN]/g, c => FIG[c] + '\uFE0E');
 export const MATE = 100000;
 export const isMate = v => Math.abs(v) > 90000;
 export const mateIn = v => MATE - Math.abs(v);
-export const winPct = (v, elo = 1000) => 100 * chance(v, elo);
+// Režim „jen Stockfish“: původní pravidla, kde o značce rozhoduje pouze změna šance na výhru spočítaná enginem.
+let pure = false;
+export const setPure = on => { pure = on; };
+const purePct = v => 100 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, v))));
+export const winPct = (v, elo = 1000) => pure ? purePct(v) : 100 * chance(v, elo);
 
 // Přehraje variantu a vrátí změnu materiálu pro `color` v posledním klidném bodě.
 function material(fen, pv, color, max = 9) {
@@ -130,6 +134,7 @@ export const lossOf = d => (d.before[0].pv[0] === d.uci ? 0 : Math.max(0, winPct
 // u 59 partií (118 hráčů, většinou 100–800 Elo); průměrná odchylka je asi 6 bodů.
 export function accuracy(list) {
   if (!list.length) return null;
+  if (pure) return list.reduce((s, d) => s + Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * lossOf(d)) - 3.1669)), 0) / list.length;
   const pct = v => 100 / (1 + Math.exp(-0.3 * pawns(v)));
   const sum = list.reduce((s, d) => {
     const l = d.before[0].pv[0] === d.uci ? 0 : Math.max(0, pct(d.before[0].v) - pct(-d.after[0].v));
@@ -152,6 +157,7 @@ export const leftHanging = (fen, color, prev) => hanging(fen, color).filter(h =>
 
 // Značku určují rozhodovací stromy naučené z rozborů chess.com; tady se jen hlídá, aby nemohla odporovat vysvětlení.
 export function judge(d) {
+  if (pure) return judgePure(d);
   const [best, second] = d.before, P = v => winPct(v, d.elo), top = P(best.v);
   const isBest = best.pv[0] === d.uci, loss = lossOf(d);
   const only = isBest && !!second && top - P(second.v) >= 13;
@@ -163,6 +169,17 @@ export function judge(d) {
   const now = -d.after[0].v, slip = !isBest && Math.abs(now) > 300 && /best|excellent|good/.test(key) && gives(d);
   return { key: slip && now < 0 ? 'mistake' : key, loss, isBest, only, gift, slip: slip && now > 0 };
 }
+function judgePure(d) {
+  const [best, second] = d.before, isBest = best.pv[0] === d.uci, loss = lossOf(d);
+  const only = isBest && !!second && winPct(best.v) - winPct(second.v) >= 15;
+  let key = !second ? 'forced' : loss >= 20 ? 'blunder' : loss >= 10 ? 'mistake' : loss >= 5 ? 'inaccuracy' : isBest ? 'best' : 'good';
+  if (only) { // samozřejmé braní není „výborný tah“
+    const { c, m } = play(d.fen, d.uci);
+    const obvious = m.captured && (d.prev?.captured && d.prev.to === m.to || !c.attackers(m.to, other(m.color)).length);
+    if (!obvious || c.isCheckmate()) key = 'great';
+  }
+  return { key, loss, isBest, only, gift: false, slip: key === 'good' && -d.after[0].v > 300 && gives(d) };
+}
 // Přijde hráč tímhle tahem o figuru, i když nemusel?
 function gives(d) {
   const { c, m } = play(d.fen, d.uci), [best] = d.before, [reply] = d.after;
@@ -172,6 +189,7 @@ function gives(d) {
 }
 
 export const LABEL = { brilliant: 'Brilantní tah', great: 'Skvělý tah', best: 'Nejlepší tah', excellent: 'Výborný tah', good: 'Dobrý tah', book: 'Knižní tah', inaccuracy: 'Nepřesnost', mistake: 'Chyba', miss: 'Přehlédnutí', blunder: 'Hrubá chyba', forced: 'Jediný možný tah' };
+export const label = key => (pure && key === 'great' ? 'Výborný tah' : LABEL[key]);
 export const isBad = k => k === 'blunder' || k === 'mistake' || k === 'miss' || k === 'inaccuracy';
 
 export function explain(d) {

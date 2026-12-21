@@ -21,7 +21,7 @@ export const DEFS = `<defs>
 
 export const piece = (color, type) => `<g transform="translate(-2.4 -3.8)scale(1.12)"><ellipse cx="20" cy="35.4" rx="11.5" ry="1.7" opacity=".22"/><g fill="url(#f${color})" stroke="${TONE[color][0]}" stroke-width=".9" stroke-linejoin="round">${SHAPE[type].map(d => `<path d="${d}"/>`).join('')}</g>${DETAIL[type]?.(TONE[color][1]) || ''}</g>`;
 
-export const MARK = { brilliant: '#1baaa0', great: '#4a90bf', best: '#86b82f', excellent: '#86b82f', good: '#8fb08c', book: '#ad8762', inaccuracy: '#f3bd3f', mistake: '#ee8a08', miss: '#f8665a', blunder: '#d61f2c', forced: '#97a3ab' };
+const MARK = { brilliant: '#1baaa0', great: '#4a90bf', best: '#86b82f', excellent: '#86b82f', good: '#8fb08c', book: '#ad8762', inaccuracy: '#f3bd3f', mistake: '#ee8a08', miss: '#f8665a', blunder: '#d61f2c', forced: '#97a3ab' };
 const W = 'fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"';
 const bang = x => `<path fill="#fff" d="M${x - 1.25}-4.7H${x + 1.25}L${x + .85} 1.1H${x - .85}Z"/><circle cx="${x}" cy="3.4" r="1.25" fill="#fff"/>`;
 const ask = x => `<path ${W} d="M${x - 1.9}-2.5C${x - 1.8}-5.1 ${x + 2.1}-5.1 ${x + 2}-2.3C${x + 1.9}-.7 ${x} -.6 ${x} 1.1"/><circle cx="${x}" cy="3.8" r="1.25" fill="#fff"/>`;
@@ -34,5 +34,10 @@ const ICON = {
   miss: `<path ${W} d="M-2.9-2.9L2.9 2.9M2.9-2.9L-2.9 2.9"/>`,
   forced: `<path ${W} d="M-3.8 0H3.6M.8-2.9L3.7 0L.8 2.9"/>`,
 };
+// Původní sada značek pro režim „jen Stockfish“
+const sign = t => `<text x="0" y="3.9" text-anchor="middle" font-size="11" font-weight="900" font-family="system-ui,sans-serif" fill="#fff">${t}</text>`;
+const PURE_MARK = { great: '#5c8bb0', best: '#81b64c', good: '#95b776', inaccuracy: '#f7c631', mistake: '#ffa459', blunder: '#fa412d', forced: '#97a3ab' };
+const PURE_ICON = { great: sign('!'), inaccuracy: sign('?!'), mistake: sign('?'), blunder: sign('??'), best: ICON.best, good: ICON.good, forced: ICON.forced };
+export const colour = (key, pure) => (pure ? PURE_MARK : MARK)[key];
 // Kulatá značka se středem v [0,0] a poloměrem 8
-export const mark = key => `<circle r="8" cy=".7" opacity=".25"/><circle r="8" fill="${MARK[key]}"/>${ICON[key]}`;
+export const mark = (key, pure) => `<circle r="8" cy=".7" opacity=".25"/><circle r="8" fill="${colour(key, pure)}"/>${(pure ? PURE_ICON : ICON)[key]}`;

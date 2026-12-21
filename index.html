@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Rozbor">
 <meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1d1f" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <main id="home">
@@ -23,6 +23,7 @@
       <button class="primary">Načíst partie</button>
     </div>
   </form>
+  <label class="switch"><input type="checkbox" id="pure" role="switch"><span>Hodnotit jen podle Stockfishe<small>Bez napodobování značek z chess.com</small></span></label>
   <p id="status" role="status"></p>
   <ul id="games"></ul>
   <button id="older" hidden>Starší partie</button>
@@ -42,6 +43,6 @@
     <button id="nextBad" class="primary">Další chyba</button>
   </nav>
 </main>
-<script type="module" src="app.js?v=10"></script>
+<script type="module" src="app.js?v=11"></script>
 </body>
 </html>

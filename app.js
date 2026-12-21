@@ -1,12 +1,13 @@
 import { Chess } from './vendor/chess.js';
 // Při každé změně zvedni číslo ?v= v index.html, app.js i engine.js, aby se nemíchaly staré a nové soubory.
-import { inBook } from './book.js?v=10';
-import { explain, options, judge, accuracy, leftHanging, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=10';
-import { DEFS, MARK, piece, mark } from './pieces.js?v=10';
-import { evaluate, stop } from './engine.js?v=10';
+import { inBook } from './book.js?v=11';
+import { explain, options, judge, accuracy, leftHanging, isBad, label, setPure, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=11';
+import { DEFS, colour, piece, mark } from './pieces.js?v=11';
+import { evaluate, stop } from './engine.js?v=11';
 
 const $ = id => document.getElementById(id);
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+let pure = !!store.get('pure'); setPure(pure); // hodnotit jen podle Stockfishe
 let user = '', archives = [], G = null, run = 0, query = 0;
 
 // ---------- Seznam partií ----------
@@ -104,7 +105,7 @@ function bar() {
   const n = nextBad(); $('nextBad').disabled = !n; $('nextBad').textContent = !n && done() ? 'Bez další chyby' : 'Další chyba';
 }
 const el = (t, s, c) => { const e = document.createElement(t); e.textContent = s; if (c) e.className = c; return e; };
-const badge = key => { const b = el('span', '', 'badge'); b.innerHTML = `<svg viewBox="-9 -9 18 18" aria-hidden="true">${mark(key)}</svg>`; return b; };
+const badge = key => { const b = el('span', '', 'badge'); b.innerHTML = `<svg viewBox="-9 -9 18 18" aria-hidden="true">${mark(key, pure)}</svg>`; return b; };
 function render() {
   const card = $('card'), i = G.i; let x = null;
   card.replaceChildren();
@@ -113,7 +114,7 @@ function render() {
     const m = G.moves[i - 1], no = `${m.before.split(' ')[5]}${m.color === 'w' ? '.' : '…'} ${fig(m.san)}`;
     if (known(i - 1)) {
       x = at(i - 1);
-      const h = el('h2', `${no} `); h.append(badge(x.key), el('span', LABEL[x.key] + (m.color === G.side ? '' : ' soupeře'), 'k-' + x.key)); card.append(h);
+      const h = el('h2', `${no} `); h.append(badge(x.key), el('span', label(x.key) + (m.color === G.side ? '' : ' soupeře'), 'k-' + x.key)); card.append(h);
       x.text.forEach(t => card.append(el('p', t)));
       const [top, ...rest] = x.options, also = rest.filter(o => !o.played).map(o => o.san), line = [];
       if (top && !top.played && !x.text.some(t => t.includes(top.san))) line.push(`${/best|great/.test(x.key) ? 'Stejně dobré' : 'Nejlepší'} bylo ${top.san}.`);
@@ -134,7 +135,7 @@ function summary(card) {
   const n = { me: {}, op: {} }, moves = { me: [], op: [] };
   G.moves.forEach((m, i) => { const j = verdict(i), w = m.color === G.side ? 'me' : 'op'; moves[w].push(data(i)); n[w][j.key] = (n[w][j.key] || 0) + 1; });
   // Přesnost přímo z chess.com, pokud ji u partie zveřejnil; jinak vlastní odhad
-  const off = G.official, acc = w => {
+  const off = !pure && G.official, acc = w => {
     if (off) return `${off[(G.side === 'w') === (w === 'me') ? 'white' : 'black'].toLocaleString('cs', { maximumFractionDigits: 1 })} %`;
     const a = accuracy(moves[w]); return a === null ? '–' : `${Math.round(a)} %`;
   };
@@ -144,8 +145,8 @@ function summary(card) {
     cells.forEach((c, i) => r.append(el(i ? 'td' : 'th', c, !i && k ? 'k-' + k : '')));
     if (k) r.firstChild.prepend(badge(k));
   };
-  row(['', 'Ty', 'Soupeř']); row([off ? 'Přesnost' : 'Přesnost (odhad)', acc('me'), acc('op')]);
-  for (const k of ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder']) row([LABEL[k], n.me[k] || 0, n.op[k] || 0], k);
+  row(['', 'Ty', 'Soupeř']); row([off || pure ? 'Přesnost' : 'Přesnost (odhad)', acc('me'), acc('op')]);
+  for (const k of pure ? ['great', 'best', 'good', 'inaccuracy', 'mistake', 'blunder'] : ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder']) row([label(k), n.me[k] || 0, n.op[k] || 0], k);
   card.append(el('h2', 'Rozbor je hotový'), table);
 }
 
@@ -153,8 +154,8 @@ function summary(card) {
 function draw(fen, last, x) {
   const flip = G.side === 'b', xy = s => { const f = s.charCodeAt(0) - 97, r = 8 - s[1]; return flip ? [7 - f, 7 - r] : [f, r]; };
   let s = DEFS;
-  const colour = x ? MARK[x.key] : '#f5f682';
-  if (last) for (const q of [last.from, last.to]) { const [a, b] = xy(q); s += `<rect x="${a * 40}" y="${b * 40}" width="40" height="40" fill="${colour}" opacity=".6"/>`; }
+  const tint = x ? colour(x.key, pure) : '#f5f682';
+  if (last) for (const q of [last.from, last.to]) { const [a, b] = xy(q); s += `<rect x="${a * 40}" y="${b * 40}" width="40" height="40" fill="${tint}" opacity=".6"/>`; }
   for (let k = 0; k < 8; k++) {
     const f = String.fromCharCode(97 + (flip ? 7 - k : k)), r = flip ? k + 1 : 8 - k;
     s += `<text x="${k * 40 + 38}" y="318" text-anchor="end" fill="${k % 2 ? '#739552' : '#ebecd0'}">${f}</text><text x="2" y="${k * 40 + 9}" fill="${k % 2 ? '#ebecd0' : '#739552'}">${r}</text>`;
@@ -169,7 +170,7 @@ function draw(fen, last, x) {
   if (x?.punish) s += arrow(x.punish, '#d3302a');
   const top = x && (x.options[0]?.uci || x.best);
   if (top) s += arrow(top, '#1f8f3c', 8, .9);
-  if (x) { const [a, b] = xy(last.to); s += `<g transform="translate(${Math.min(a * 40 + 37, 311)} ${Math.max(b * 40 + 3, 9)})">${mark(x.key)}</g>`; }
+  if (x) { const [a, b] = xy(last.to); s += `<g transform="translate(${Math.min(a * 40 + 37, 311)} ${Math.max(b * 40 + 3, 9)})">${mark(x.key, pure)}</g>`; }
   $('board').innerHTML = `<svg viewBox="0 0 320 320" font-size="9" font-weight="600" font-family="system-ui">${s}</svg>`;
 }
 
@@ -183,6 +184,8 @@ let sx = null;
 $('board').addEventListener('touchstart', e => { sx = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
 $('board').addEventListener('touchend', e => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; if (Math.abs(d) > 40) go(G.i + (d < 0 ? 1 : -1)); sx = null; });
 $('userForm').onsubmit = e => { e.preventDefault(); $('user').blur(); loadUser($('user').value); };
+$('pure').checked = pure;
+$('pure').onchange = () => { pure = $('pure').checked; setPure(pure); store.set('pure', pure); };
 $('older').onclick = async () => { $('older').disabled = true; status('Načítám…'); try { await loadMonth(); } catch { status('Starší partie se nepodařilo načíst. Zkus to znovu.', true); } $('older').disabled = false; };
 if (history.state?.review) history.replaceState(null, '');
 try { for (const k of Object.keys(localStorage)) if (k.startsWith('a:')) localStorage.removeItem(k); } catch {} // rozbory ze starší verze
