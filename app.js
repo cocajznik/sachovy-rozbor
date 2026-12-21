@@ -1,7 +1,9 @@
 import { Chess } from './vendor/chess.js';
-import { explain, options, judge, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js';
-import { DEFS, MARK, piece, mark } from './pieces.js';
-import { evaluate, stop } from './engine.js';
+// Při každé změně zvedni číslo ?v= v index.html, app.js i engine.js, aby se nemíchaly staré a nové soubory.
+import { inBook } from './book.js?v=5';
+import { explain, options, judge, lossOf, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=5';
+import { DEFS, MARK, piece, mark } from './pieces.js?v=5';
+import { evaluate, stop } from './engine.js?v=5';
 
 const $ = id => document.getElementById(id);
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -56,7 +58,8 @@ async function open(g, side, names) {
   if (!moves.length) return status('V téhle partii nepadl žádný tah.', true);
   const key = 'b:' + (g.uuid || g.url), me = ++run;
   stop();
-  G = { side, moves, fens: [moves[0].before, ...moves.map(m => m.after)], ucis: moves.map(uciOf), ev: store.get(key) || [], i: 0, cache: [] };
+  G = { side, moves, fens: [moves[0].before, ...moves.map(m => m.after)], ucis: moves.map(uciOf), ev: store.get(key) || [], i: 0, cache: [], judged: [], book: 0 };
+  while (G.book < moves.length && inBook(G.fens[G.book + 1])) G.book++; // počet úvodních tahů podle teorie
   $('names').textContent = names; $('home').hidden = true; $('review').hidden = false; scrollTo(0, 0);
   if (!history.state?.review) history.pushState({ review: 1 }, '');
   render();
@@ -75,11 +78,12 @@ async function open(g, side, names) {
   } catch { if (me === run) { G.failed = true; render(); } }
 }
 const at = i => G.cache[i] ??= { ...explain(data(i)), options: G.moves[i].color === G.side ? options(data(i)) : [] };
-const data = i => ({ fen: G.fens[i], uci: G.ucis[i], before: G.ev[i], after: G.ev[i + 1], mine: G.moves[i].color === G.side, prev: G.moves[i - 1] });
+const data = i => ({ fen: G.fens[i], uci: G.ucis[i], before: G.ev[i], after: G.ev[i + 1], mine: G.moves[i].color === G.side, prev: G.moves[i - 1], prevLoss: i ? lossOf({ uci: G.ucis[i - 1], before: G.ev[i - 1], after: G.ev[i] }) : 0, book: i < G.book });
+const verdict = i => G.judged[i] ??= judge(data(i));
 const known = i => i >= 0 && G.ev.length > i + 1;
 const done = () => G.ev.length === G.fens.length;
 function nextBad() {
-  for (let i = G.i; known(i); i++) if (G.moves[i].color === G.side && isBad(judge(data(i)).key)) return i + 1;
+  for (let i = G.i; known(i); i++) if (G.moves[i].color === G.side && isBad(verdict(i).key)) return i + 1;
   return 0;
 }
 function standing(i) {
@@ -125,13 +129,18 @@ function render() {
 function summary(card) {
   if (G.failed) return card.append(el('h2', 'Rozbor se nepovedl'), el('p', 'Engine se zastavil. Vrať se na seznam a otevři partii znovu.'));
   if (!done()) return card.append(el('h2', 'Počítám rozbor…'), el('p', 'Hotové tahy si můžeš procházet už teď.'));
-  const n = {}, acc = { me: [], op: [] };
-  G.moves.forEach((m, i) => { const j = judge(data(i)), mine = m.color === G.side; acc[mine ? 'me' : 'op'].push(j.accuracy); if (mine) n[j.key] = (n[j.key] || 0) + 1; });
+  const n = { me: {}, op: {} }, acc = { me: [], op: [] };
+  G.moves.forEach((m, i) => { const j = verdict(i), w = m.color === G.side ? 'me' : 'op'; acc[w].push(j.accuracy); n[w][j.key] = (n[w][j.key] || 0) + 1; });
   const avg = a => a.length ? `${Math.round(a.reduce((s, v) => s + v, 0) / a.length)} %` : '–';
-  const dl = document.createElement('dl');
-  for (const [t, v, k] of [['Tvoje přesnost', avg(acc.me)], ['Přesnost soupeře', avg(acc.op)], ['Výborné tahy', n.great || 0, 'great'], ['Nepřesnosti', n.inaccuracy || 0, 'inaccuracy'], ['Chyby', n.mistake || 0, 'mistake'], ['Hrubé chyby', n.blunder || 0, 'blunder']])
-    { const dt = el('dt', t, k && 'k-' + k); if (k) dt.prepend(badge(k)); dl.append(dt, el('dd', v)); }
-  card.append(el('h2', 'Rozbor je hotový'), dl);
+  const table = document.createElement('table');
+  const row = (cells, k) => {
+    const r = table.insertRow();
+    cells.forEach((c, i) => r.append(el(i ? 'td' : 'th', c, !i && k ? 'k-' + k : '')));
+    if (k) r.firstChild.prepend(badge(k));
+  };
+  row(['', 'Ty', 'Soupeř']); row(['Přesnost', avg(acc.me), avg(acc.op)]);
+  for (const k of ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder']) row([LABEL[k], n.me[k] || 0, n.op[k] || 0], k);
+  card.append(el('h2', 'Rozbor je hotový'), table);
 }
 
 // ---------- Šachovnice ----------

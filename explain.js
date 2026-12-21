@@ -165,25 +165,43 @@ export function purposes(fen, uci, prev, pv = [], v = 0) {
 
 const says = p => joinList(p.slice(0, 2));
 
-// d: { fen, uci, before:[{v,pv},…], after:[{v,pv}], mine, prev }; v je z pohledu strany na tahu
+// Kolik procent šance na výhru tah stál (0 = nejlepší tah).
+export const lossOf = d => (d.before[0].pv[0] === d.uci ? 0 : Math.max(0, winPct(d.before[0].v) - winPct(-d.after[0].v)));
+
+// Figura (ne pěšec), kterou tah vědomě nechává soupeři k sebrání.
+function offered(d) {
+  const { c, m } = play(d.fen, d.uci);
+  if (m.promotion || c.isCheckmate()) return null;
+  const h = hanging(c.fen(), m.color).find(x => x.type !== 'p');
+  return h && h.gain - (m.captured ? VAL[m.captured] : 0) >= 2 ? h : null;
+}
+
+// d: { fen, uci, before:[{v,pv},…], after:[{v,pv}], mine, prev, prevLoss, book }; v je z pohledu strany na tahu
 export function judge(d) {
-  const best = d.before[0], mover = -d.after[0].v;
-  const isBest = best.pv[0] === d.uci;
-  const loss = isBest ? 0 : Math.max(0, winPct(best.v) - winPct(mover));
-  const gap = d.before[1] ? winPct(best.v) - winPct(d.before[1].v) : 0;
-  let key = loss >= 20 ? 'blunder' : loss >= 10 ? 'mistake' : loss >= 5 ? 'inaccuracy' : isBest ? 'best' : 'good';
-  if (!d.before[1]) key = 'forced';
-  const only = key === 'best' && gap >= 15;
-  if (only) { // samozřejmé braní není „výborný tah“
-    const { c, m } = play(d.fen, d.uci);
-    const obvious = m.captured && (d.prev?.captured && d.prev.to === m.to || !c.attackers(m.to, other(m.color)).length);
-    if (!obvious || c.isCheckmate()) key = 'great';
+  const best = d.before[0], mover = winPct(-d.after[0].v), top = winPct(best.v);
+  const isBest = best.pv[0] === d.uci, loss = lossOf(d), second = d.before[1] ? winPct(d.before[1].v) : 0;
+  const only = isBest && !!d.before[1] && top - second >= 15;
+  let key;
+  if (d.book && loss < 10) key = 'book';
+  else if (!d.before[1]) key = 'forced';
+  else if (loss >= 10) {
+    // Soupeř právě chyboval, trest nepřišel, ale pozice se tím nepokazila → promarněná šance
+    key = d.prevLoss >= 10 && top >= 60 && mover >= 45 ? 'miss' : loss >= 20 ? 'blunder' : 'mistake';
+  } else if (loss >= 5) key = 'inaccuracy';
+  else if (isBest && mover >= 50 && second < 95 && !new Chess(d.fen).inCheck() && offered(d)) key = 'brilliant';
+  else {
+    key = isBest ? 'best' : loss < 2 ? 'excellent' : 'good';
+    if (only) { // samozřejmé braní není „skvělý tah“
+      const { c, m } = play(d.fen, d.uci);
+      const obvious = m.captured && (d.prev?.captured && d.prev.to === m.to || !c.attackers(m.to, other(m.color)).length);
+      if (!obvious || c.isCheckmate()) key = 'great';
+    }
   }
   return { key, loss, isBest, only, accuracy: Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669)) };
 }
 
-export const LABEL = { blunder: 'Hrubá chyba', mistake: 'Chyba', inaccuracy: 'Nepřesnost', good: 'Dobrý tah', best: 'Nejlepší tah', great: 'Výborný tah', forced: 'Jediný možný tah' };
-export const isBad = k => k === 'blunder' || k === 'mistake' || k === 'inaccuracy';
+export const LABEL = { brilliant: 'Brilantní tah', great: 'Skvělý tah', best: 'Nejlepší tah', excellent: 'Výborný tah', good: 'Dobrý tah', book: 'Knižní tah', inaccuracy: 'Nepřesnost', mistake: 'Chyba', miss: 'Promarněná šance', blunder: 'Hrubá chyba', forced: 'Jediný možný tah' };
+export const isBad = k => k === 'blunder' || k === 'mistake' || k === 'miss' || k === 'inaccuracy';
 
 export function explain(d) {
   const j = judge(d), me = d.mine, best = d.before[0], reply = d.after[0];
@@ -193,9 +211,16 @@ export function explain(d) {
   const text = [];
   if (!isBad(j.key)) {
     if (c.isStalemate()) return { ...j, text: ['Pat. Partie končí remízou.'] };
-    const p = purposes(d.fen, d.uci, d.prev, reply.pv, -reply.v);
+    let p = purposes(d.fen, d.uci, d.prev, reply.pv, -reply.v);
+    if (j.key === 'book') text.push('Známý tah z teorie zahájení.');
+    if (j.key === 'brilliant') {
+      const h = offered(d);
+      text.push(h.sq === m.to ? `Oběť, která se vyplatí: ${ACC[h.type]} na ${h.sq} ${me ? 'si soupeř může' : 'si můžeš'} vzít, ale nepomůže ${me ? 'mu' : 'ti'} to.`
+        : `Nechává ${ACC[h.type]} na ${h.sq} k sebrání, a přesto je to správně.`);
+      p = p.filter(x => !/^obětuje|jde sice sebrat/.test(x));
+    }
     if (p.length) text.push(`Tah ${says(p)}.`);
-    else text.push('Klidný tah, který nic nekazí.');
+    else if (!text.length) text.push('Klidný tah, který nic nekazí.');
     if (j.only && !c.isCheckmate()) text.push('Byl to jediný opravdu dobrý tah, ostatní možnosti jsou znatelně horší.');
     if (isMate(-reply.v) && -reply.v > 0 && !c.isCheckmate()) text.push('Vynucuje mat, kterému už nejde zabránit.');
     else if (j.key === 'good') {
@@ -242,8 +267,8 @@ export function explain(d) {
   const bp = purposes(d.fen, best.pv[0], d.prev, best.pv.slice(1), best.v), bm = play(d.fen, best.pv[0]);
   if (!why && bestMat.delta > net && bestMat.delta > 0) {
     const g = bm.m.captured && !bm.m.flags.includes('e') ? exchange(new Chess(d.fen), bm.m.to) : 0;
-    why = g > 0 ? `Promarněná šance: šlo výhodně sebrat ${ACC[bm.m.captured]} na ${bm.m.to}.`
-      : `Promarněná šance získat ${worth(bestMat.delta)}${bestMat.line.length > 1 ? ` (${bestMat.line.slice(0, 5).join(', ')})` : ''}.`;
+    why = g > 0 ? `Šlo výhodně sebrat ${ACC[bm.m.captured]} na ${bm.m.to}.`
+      : `Šlo získat ${worth(bestMat.delta)}${bestMat.line.length > 1 ? ` (${bestMat.line.slice(0, 5).join(', ')})` : ''}.`;
   }
   if (!why) why = positional(d, m, c) ;
   if (!why) {
@@ -253,6 +278,7 @@ export function explain(d) {
     else why = rp.length ? `Materiál se hned neztrácí, ale ${me ? 'soupeř má' : 'máš'} silnou odpověď ${fig(r.m.san)}, která ${says(rp)}.`
       : 'Materiál se hned neztrácí, ale pozice je po tomto tahu horší, než být musela.';
   }
+  if (j.key === 'miss') text.push(me ? 'Soupeř předtím chyboval, ale tenhle tah to nevyužil.' : 'Tvůj předchozí tah byl chyba, ale soupeř ji nevyužil.');
   text.push(why);
   if (!c.isCheckmate() && !(isMate(best.v) && best.v > 0 && /mat/.test(why) && /k dispozici|okamžitý mat: /.test(why) && !punish))
     text.push(bp.length ? `Lepší bylo ${bestSan(d)}, které ${says(bp)}.` : `Lepší bylo ${bestSan(d)}.`);
