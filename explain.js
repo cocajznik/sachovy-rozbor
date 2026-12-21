@@ -168,6 +168,18 @@ const says = p => joinList(p.slice(0, 2));
 // Kolik procent šance na výhru tah stál (0 = nejlepší tah).
 export const lossOf = d => (d.before[0].pv[0] === d.uci ? 0 : Math.max(0, winPct(d.before[0].v) - winPct(-d.after[0].v)));
 
+// Odhad celkové přesnosti hráče. Přepočet je nastavený podle přesností, které chess.com zveřejnil
+// u 19 partií (od 100 do 3400 Elo); průměrná odchylka je asi 4 body.
+export function accuracy(list) {
+  if (!list.length) return null;
+  const pct = v => 100 / (1 + Math.exp(-0.003 * Math.max(-1500, Math.min(1500, v))));
+  const sum = list.reduce((s, d) => {
+    const l = d.before[0].pv[0] === d.uci ? 0 : Math.max(0, pct(d.before[0].v) - pct(-d.after[0].v));
+    return s + Math.max(1, Math.min(100, 103.1668 * Math.exp(-0.0435 * l) - 3.1669));
+  }, 0);
+  return 100 * (sum / list.length / 100) ** 2.6;
+}
+
 // Figura (ne pěšec), kterou tah vědomě nechává soupeři k sebrání.
 function offered(d) {
   const { c, m } = play(d.fen, d.uci);
@@ -197,7 +209,7 @@ export function judge(d) {
       if (!obvious || c.isCheckmate()) key = 'great';
     }
   }
-  return { key, loss, isBest, only, accuracy: Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669)) };
+  return { key, loss, isBest, only };
 }
 
 export const LABEL = { brilliant: 'Brilantní tah', great: 'Skvělý tah', best: 'Nejlepší tah', excellent: 'Výborný tah', good: 'Dobrý tah', book: 'Knižní tah', inaccuracy: 'Nepřesnost', mistake: 'Chyba', miss: 'Promarněná šance', blunder: 'Hrubá chyba', forced: 'Jediný možný tah' };

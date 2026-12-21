@@ -1,5 +1,5 @@
 // Stockfish běží ve vlastním vlákně přímo v zařízení, nic se nikam neposílá.
-import { MATE } from './explain.js?v=5';
+import { MATE } from './explain.js?v=6';
 let worker, onLine = () => {}, ready, busy = Promise.resolve();
 function start() {
   return ready ??= new Promise((ok, fail) => {
