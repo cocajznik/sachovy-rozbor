@@ -1,7 +1,7 @@
 // Popis tahu čísly, ze kterých se určuje jeho značka.
 import { Chess } from './vendor/chess.js';
-import { KEYS, BIAS, TREES, BRILLIANT } from './model.js?v=9';
-import { VAL, other, uciMove, play, exchange, hanging, balance } from './board.js?v=9';
+import { KEYS, BIAS, TREES, BRILLIANT } from './model.js?v=10';
+import { VAL, other, uciMove, play, exchange, hanging, balance } from './board.js?v=10';
 
 const MATE = 100000, TYPE = { p: 1, n: 2, b: 3, r: 4, q: 5, k: 6 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

@@ -1,7 +1,7 @@
 // Převádí výstup enginu na česká vysvětlení. Každé tvrzení se ověřuje na šachovnici.
 import { Chess } from './vendor/chess.js';
-import { VAL, other, uciMove, uciOf, play, pieces, exchange, hanging, balance } from './board.js?v=9';
-import { chance, describe, pawns, rate } from './rate.js?v=9';
+import { VAL, other, uciMove, uciOf, play, pieces, exchange, hanging, balance } from './board.js?v=10';
+import { chance, describe, pawns, rate } from './rate.js?v=10';
 export { uciOf };
 
 const NOM = { p: 'pěšec', n: 'jezdec', b: 'střelec', r: 'věž', q: 'dáma', k: 'král' };
@@ -158,7 +158,17 @@ export function judge(d) {
   const gift = d.was !== undefined && top - P(d.was) >= 10; // soupeř právě chyboval
   const key = d.book && loss < 10 ? 'book' : !second ? 'forced'
     : rate(describe(d), k => !isBest || k === 'best' || k === 'excellent' || k === 'great');
-  return { key, loss, isBest, only, gift };
+  // Zbytečná ztráta figury v rozhodnuté pozici: v prohrané ji chess.com nejčastěji značí jako chybu,
+  // ve vyhrané nechává mírnou značku, takže na ni musí upozornit vysvětlení (slip).
+  const now = -d.after[0].v, slip = !isBest && Math.abs(now) > 300 && /best|excellent|good/.test(key) && gives(d);
+  return { key: slip && now < 0 ? 'mistake' : key, loss, isBest, only, gift, slip: slip && now > 0 };
+}
+// Přijde hráč tímhle tahem o figuru, i když nemusel?
+function gives(d) {
+  const { c, m } = play(d.fen, d.uci), [best] = d.before, [reply] = d.after;
+  if (isMate(best.v) && best.v < 0 || isMate(reply.v) || !reply.pv.length || !play(c.fen(), reply.pv[0])?.m.captured) return false;
+  const net = material(c.fen(), reply.pv, m.color).delta + (m.captured ? VAL[m.captured] : 0);
+  return net <= -3 && material(d.fen, best.pv, m.color).delta - net >= 3;
 }
 
 export const LABEL = { brilliant: 'Brilantní tah', great: 'Skvělý tah', best: 'Nejlepší tah', excellent: 'Výborný tah', good: 'Dobrý tah', book: 'Knižní tah', inaccuracy: 'Nepřesnost', mistake: 'Chyba', miss: 'Přehlédnutí', blunder: 'Hrubá chyba', forced: 'Jediný možný tah' };
@@ -170,7 +180,7 @@ export function explain(d) {
   // Tvary pro toho, kdo táhl, a pro protihráče
   const can = p => (me ? `soupeř ${p ? p + ' ' : ''}může` : `můžeš${p ? ' ' + p : ''}`), canE = can(''), getE = me ? 'soupeř získá' : 'získáš';
   const text = [];
-  if (!isBad(j.key)) {
+  if (!isBad(j.key) && !j.slip) {
     if (c.isStalemate()) return { ...j, text: ['Pat. Partie končí remízou.'] };
     let p = purposes(d.fen, d.uci, d.prev, reply.pv, -reply.v);
     if (j.key === 'book') text.push('Známý tah z teorie zahájení.');
@@ -245,6 +255,7 @@ export function explain(d) {
   text.push(why);
   if (!c.isCheckmate() && !(isMate(best.v) && best.v > 0 && /mat/.test(why) && /k dispozici|okamžitý mat: /.test(why) && !punish))
     text.push(bp.length ? `Lepší bylo ${bestSan(d)}, které ${says(bp)}.` : `Lepší bylo ${bestSan(d)}.`);
+  if (j.slip) text.push(`Značka je mírná jen proto, že ${me ? 'máš' : 'soupeř má'} i potom vyhranou pozici.`);
   return { ...j, text, best: best.pv[0], punish };
 }
 

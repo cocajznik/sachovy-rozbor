@@ -1,9 +1,9 @@
 import { Chess } from './vendor/chess.js';
 // Při každé změně zvedni číslo ?v= v index.html, app.js i engine.js, aby se nemíchaly staré a nové soubory.
-import { inBook } from './book.js?v=9';
-import { explain, options, judge, accuracy, leftHanging, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=9';
-import { DEFS, MARK, piece, mark } from './pieces.js?v=9';
-import { evaluate, stop } from './engine.js?v=9';
+import { inBook } from './book.js?v=10';
+import { explain, options, judge, accuracy, leftHanging, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js?v=10';
+import { DEFS, MARK, piece, mark } from './pieces.js?v=10';
+import { evaluate, stop } from './engine.js?v=10';
 
 const $ = id => document.getElementById(id);
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -85,7 +85,7 @@ const verdict = i => G.judged[i] ??= judge(data(i));
 const known = i => i >= 0 && G.ev.length > i + 1;
 const done = () => G.ev.length === G.fens.length;
 function nextBad() {
-  for (let i = G.i; known(i); i++) if (G.moves[i].color === G.side && isBad(verdict(i).key)) return i + 1;
+  for (let i = G.i; known(i); i++) if (G.moves[i].color === G.side && (isBad(verdict(i).key) || verdict(i).slip)) return i + 1;
   return 0;
 }
 function standing(i) {
