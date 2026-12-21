@@ -1,5 +1,6 @@
 import { Chess } from './vendor/chess.js';
 import { explain, options, judge, isBad, LABEL, fig, uciOf, winPct, isMate, mateIn, MATE } from './explain.js';
+import { DEFS, MARK, piece, mark } from './pieces.js';
 import { evaluate, stop } from './engine.js';
 
 const $ = id => document.getElementById(id);
@@ -97,6 +98,7 @@ function bar() {
   const n = nextBad(); $('nextBad').disabled = !n; $('nextBad').textContent = !n && done() ? 'Bez další chyby' : 'Další chyba';
 }
 const el = (t, s, c) => { const e = document.createElement(t); e.textContent = s; if (c) e.className = c; return e; };
+const badge = key => { const b = el('span', '', 'badge'); b.innerHTML = `<svg viewBox="-9 -9 18 18" aria-hidden="true">${mark(key)}</svg>`; return b; };
 function render() {
   const card = $('card'), i = G.i; let x = null;
   card.replaceChildren();
@@ -105,7 +107,7 @@ function render() {
     const m = G.moves[i - 1], no = `${m.before.split(' ')[5]}${m.color === 'w' ? '.' : '…'} ${fig(m.san)}`;
     if (known(i - 1)) {
       x = at(i - 1);
-      const h = el('h2', `${no} `); h.append(el('span', LABEL[x.key] + (m.color === G.side ? '' : ' soupeře'), 'k-' + x.key)); card.append(h);
+      const h = el('h2', `${no} `); h.append(badge(x.key), el('span', LABEL[x.key] + (m.color === G.side ? '' : ' soupeře'), 'k-' + x.key)); card.append(h);
       x.text.forEach(t => card.append(el('p', t)));
       const [top, ...rest] = x.options, also = rest.filter(o => !o.played).map(o => o.san), line = [];
       if (top && !top.played && !x.text.some(t => t.includes(top.san))) line.push(`Nejlepší bylo ${top.san}.`);
@@ -128,37 +130,31 @@ function summary(card) {
   const avg = a => a.length ? `${Math.round(a.reduce((s, v) => s + v, 0) / a.length)} %` : '–';
   const dl = document.createElement('dl');
   for (const [t, v, k] of [['Tvoje přesnost', avg(acc.me)], ['Přesnost soupeře', avg(acc.op)], ['Výborné tahy', n.great || 0, 'great'], ['Nepřesnosti', n.inaccuracy || 0, 'inaccuracy'], ['Chyby', n.mistake || 0, 'mistake'], ['Hrubé chyby', n.blunder || 0, 'blunder']])
-    dl.append(el('dt', t, k && 'k-' + k), el('dd', v));
+    { const dt = el('dt', t, k && 'k-' + k); if (k) dt.prepend(badge(k)); dl.append(dt, el('dd', v)); }
   card.append(el('h2', 'Rozbor je hotový'), dl);
 }
 
 // ---------- Šachovnice ----------
-let sprite;
-async function loadPieces() {
-  const doc = new DOMParser().parseFromString(await (await fetch('vendor/pieces.svg')).text(), 'image/svg+xml');
-  sprite = {};
-  for (const c of 'wb') for (const t of 'kqrbnp') sprite[c + t] = doc.getElementById(c + t).outerHTML.replace(/ id="[^"]*"/g, '');
-  if (G) render();
-}
 function draw(fen, last, x) {
-  if (!sprite) return;
   const flip = G.side === 'b', xy = s => { const f = s.charCodeAt(0) - 97, r = 8 - s[1]; return flip ? [7 - f, 7 - r] : [f, r]; };
-  let s = '';
-  const colour = x && ({ great: '#22a5bd', best: '#4caf62', good: '#4caf62', inaccuracy: '#e0b020', mistake: '#ee7f1e', blunder: '#e0382d' }[x.key]) || '#e0c84a';
-  if (last) for (const q of [last.from, last.to]) { const [a, b] = xy(q); s += `<rect x="${a * 40}" y="${b * 40}" width="40" height="40" fill="${colour}" opacity=".55"/>`; }
+  let s = DEFS;
+  const colour = x ? MARK[x.key] : '#f5f682';
+  if (last) for (const q of [last.from, last.to]) { const [a, b] = xy(q); s += `<rect x="${a * 40}" y="${b * 40}" width="40" height="40" fill="${colour}" opacity=".6"/>`; }
   for (let k = 0; k < 8; k++) {
     const f = String.fromCharCode(97 + (flip ? 7 - k : k)), r = flip ? k + 1 : 8 - k;
-    s += `<text x="${k * 40 + 38}" y="318" text-anchor="end" fill="${k % 2 ? '#4d6a7d' : '#f3f6f8'}">${f}</text><text x="2" y="${k * 40 + 9}" fill="${k % 2 ? '#f3f6f8' : '#4d6a7d'}">${r}</text>`;
+    s += `<text x="${k * 40 + 38}" y="318" text-anchor="end" fill="${k % 2 ? '#739552' : '#ebecd0'}">${f}</text><text x="2" y="${k * 40 + 9}" fill="${k % 2 ? '#ebecd0' : '#739552'}">${r}</text>`;
   }
-  for (const p of new Chess(fen).board().flat()) if (p) { const [a, b] = xy(p.square); s += `<g transform="translate(${a * 40} ${b * 40})">${sprite[p.color + p.type]}</g>`; }
+  for (const p of new Chess(fen).board().flat()) if (p) { const [a, b] = xy(p.square); s += `<g transform="translate(${a * 40} ${b * 40})">${piece(p.color, p.type)}</g>`; }
   const arrow = (u, col, w = 6, o = .85) => {
     const [a, b] = xy(u.slice(0, 2)).map(v => v * 40 + 20), [c, d] = xy(u.slice(2, 4)).map(v => v * 40 + 20), L = Math.hypot(c - a, d - b), ux = (c - a) / L, uy = (d - b) / L, h = 5 + w * 1.5, ex = c - ux * h, ey = d - uy * h, k = w * 1.5;
-    return `<g fill="${col}" stroke="${col}" opacity="${o}"><line x1="${a + ux * 8}" y1="${b + uy * 8}" x2="${ex}" y2="${ey}" stroke-width="${w}"/><path stroke="none" d="M${c} ${d}L${ex - uy * k} ${ey + ux * k}L${ex + uy * k} ${ey - ux * k}Z"/></g>`;
+    const at = (x, y, n) => `${x - uy * n} ${y + ux * n}`, x0 = a + ux * 8, y0 = b + uy * 8, q = w / 2;
+    return `<path fill="${col}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" paint-order="stroke" opacity="${o}" d="M${at(x0, y0, q)}L${at(ex, ey, q)}L${at(ex, ey, k)}L${c} ${d}L${at(ex, ey, -k)}L${at(ex, ey, -q)}L${at(x0, y0, -q)}Z"/>`;
   };
-  x?.options.slice(1).reverse().forEach(o => { s += arrow(o.uci, '#2f9e4a', 3, .7); });
+  x?.options.slice(1).reverse().forEach(o => { s += arrow(o.uci, '#2f9e4a', 3.4, .85); });
   if (x?.punish) s += arrow(x.punish, '#d3302a');
   const top = x && (x.options[0]?.uci || x.best);
   if (top) s += arrow(top, '#1f8f3c', 8, .9);
+  if (x) { const [a, b] = xy(last.to); s += `<g transform="translate(${Math.min(a * 40 + 37, 311)} ${Math.max(b * 40 + 3, 9)})">${mark(x.key)}</g>`; }
   $('board').innerHTML = `<svg viewBox="0 0 320 320" font-size="9" font-weight="600" font-family="system-ui">${s}</svg>`;
 }
 
@@ -174,7 +170,6 @@ $('board').addEventListener('touchend', e => { if (sx === null) return; const d 
 $('userForm').onsubmit = e => { e.preventDefault(); $('user').blur(); loadUser($('user').value); };
 $('older').onclick = async () => { $('older').disabled = true; status('Načítám…'); try { await loadMonth(); } catch { status('Starší partie se nepodařilo načíst. Zkus to znovu.', true); } $('older').disabled = false; };
 if (history.state?.review) history.replaceState(null, '');
-loadPieces();
 try { for (const k of Object.keys(localStorage)) if (k.startsWith('a:')) localStorage.removeItem(k); } catch {} // rozbory ze starší verze
 const saved = store.get('user'); if (saved) { $('user').value = saved; loadUser(saved); }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
